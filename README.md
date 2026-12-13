@@ -1,0 +1,149 @@
+# unpackguard
+
+**Zero-dependency static security auditor and safe extractor for `tar`, `zip`, Python wheel (`.whl`), and source distribution (`sdist`) archives.**
+
+`unpackguard` inspects untrusted archives purely from an immutable snapshot — **never extracting a single byte to disk during audit** — and detects extraction-time attacks, parser differentials, cross-platform filesystem collisions, and Python packaging supply-chain hazards that standard library wrappers miss.
+
+## Why `unpackguard`?
+
+Standard extraction filters (`tarfile.data_filter`, `zipfile.extractall`) only catch a subset of archive threats, vary across Python patch levels and operating systems, and do not inspect packaging integrity:
+
+- **Tar extraction & symlink chains (`TAR-001` – `TAR-008`)**: Detects Tar-Slip, escaping symlinks, multi-hop symlink chains & linked ancestors independent of entry order or host `PATH_MAX` (covering CVE-2025-4517 and similar bypasses), unsafe hardlinks, device/FIFO entries, setuid/setgid bits, raw-header vs PAX override smuggling, and decompression bombs.
+- **ZIP binary & parser differentials (`ZIP-001` – `ZIP-005`)**: Parses raw binary EOCD, ZIP64, Central Directory, Local File Headers, and bit-3 data descriptors via `struct` to detect Zip-Slip, **LFH vs Central Directory filename/CRC/size mismatches**, duplicate entry shadowing, Unix symlinks, overlapping payload spans, and zip bombs.
+- **Cross-platform filesystem aliasing (`FS-001` – `FS-002`)**: Detects Windows reserved device names (`CON`, `NUL`, `COM1`, ...), trailing dots/spaces, NTFS alternate data streams, control/NUL bytes, Windows case/backslash collisions, and **macOS APFS Unicode NFD/NFC canonical equivalence collisions** (e.g. `café` vs `cafe\u0301`).
+- **Python distribution supply-chain checks (`PY-001` – `PY-004`)**: Verifies PEP 427 wheel `RECORD` SHA-256/384/512 digests and sizes (catching tampered files and unrecorded ghost files), detects executable `.pth` lines (both CPython 3.11–3.14 column-zero and CPython 3.15+ whitespace-stripped `import` statements), flags `sitecustomize` / `usercustomize` startup hooks (modules, packages, bytecode, extensions), and validates wheel/sdist metadata structure.
+- **Policy-gated atomic extraction (`safe_extract`)**: Audits once from an immutable snapshot, enforces mandatory containment (regular files and directories only — never calls `extractall`), stages into a private sibling directory, and publishes atomically via rename.
+- **CI-ready output**: Terminal-safe text (neutralizing ANSI/control escape injection), structured JSON, and **SARIF 2.1.0** for native GitHub Code Scanning integration.
+- **Zero runtime dependencies**: Pure Python 3.11+ standard library.
+
+## Installation
+
+```bash
+pip install unpackguard
+```
+
+Or directly from source:
+
+```bash
+pip install git+https://github.com/omimibot/unpackguard.git
+```
+
+## Quick Start (CLI)
+
+Audit one or more archives or an entire directory (e.g. `dist/` or a wheelhouse):
+
+```bash
+unpackguard audit dist/
+```
+
+Audit an archive from stdin and emit SARIF 2.1.0 for GitHub Code Scanning:
+
+```bash
+unpackguard audit package.whl --format sarif --output results.sarif
+cat archive.tar.gz | unpackguard audit - --format json
+```
+
+Safely extract an archive (writes nothing to `<dest>` if any finding meets `--fail-on` or mandatory containment fails):
+
+```bash
+unpackguard extract release.tar.gz ./unpacked-release
+```
+
+List all 19 built-in security rules and CWE mappings:
+
+```bash
+unpackguard rules
+```
+
+### Exit Codes
+
+| Code | Meaning |
+|---:|---|
+| `0` | All audited archives passed below `--fail-on` with `complete=True` (and `published=True` for `extract`). |
+| `1` | One or more findings met or exceeded `--fail-on` (or an incomplete scan / mandatory extraction refusal occurred). |
+| `2` | CLI usage error, unreadable/inaccessible input, unsupported/malformed archive, or destination error (errors take precedence across multiple inputs). |
+
+## Python API
+
+```python
+from pathlib import Path
+from unpackguard import AuditPolicy, Severity, audit_archive, audit_path, safe_extract
+
+# 1. Audit a single archive (path or binary stream)
+report = audit_archive("dist/demo-1.0.0-py3-none-any.whl")
+assert report.complete and report.passed, report.findings
+
+# 2. Customize thresholds and resource ceilings
+policy = AuditPolicy(
+    fail_on=Severity.MEDIUM,
+    max_compression_ratio=50.0,
+    target_python_minor=15,  # include Python 3.15+ whitespace-indented .pth rules
+)
+reports = audit_path(Path("dist"), policy=policy, recursive=True)
+
+# 3. Policy-gated atomic extraction (destination must not exist yet)
+extract_report = safe_extract("release.tar.gz", Path("./out"), policy=policy)
+if extract_report.published:
+    print("Safely extracted to ./out")
+```
+
+## Rule Catalog
+
+| Rule ID | Default | CWE | Summary |
+|---|---|---|---|
+| `TAR-001` | high | CWE-22 | Absolute or traversing tar member path |
+| `TAR-002` | critical | CWE-59 | Escaping symbolic link (or link present during extraction) |
+| `TAR-003` | high | CWE-59 | Link chain escape, cycle, or extraction through a linked ancestor |
+| `TAR-004` | high | CWE-59 | Hard link (with target safety evidence) |
+| `TAR-005` | high | CWE-73 | Device node, FIFO, or unsupported special tar type |
+| `TAR-006` | high | CWE-250 | Setuid or setgid mode bits |
+| `TAR-007` | high | CWE-436 | Suspicious divergence between raw ustar header and PAX override |
+| `TAR-008` | high | CWE-409 | Tar decompression or metadata resource ceiling exceeded |
+| `ZIP-001` | high | CWE-22 | Absolute or traversing ZIP member path |
+| `ZIP-002` | high | CWE-436 | Conflicting Local File Header, Central Directory, or data descriptor metadata |
+| `ZIP-003` | high | CWE-694 | Duplicate Central Directory entry shadowing another entry |
+| `ZIP-004` | high | CWE-59 | Unix symlink or special file in ZIP |
+| `ZIP-005` | high | CWE-409 | ZIP resource ceiling exceeded, CRC/length mismatch, or overlapping spans |
+| `FS-001` | high | CWE-706 | Unsafe platform filename spelling, control/NUL byte, or Windows reserved name |
+| `FS-002` | high | CWE-706 | Cross-platform alias collision (Windows case, macOS NFD, file/dir conflict, duplicate tar name) |
+| `PY-001` | high | CWE-354 | Wheel `RECORD` syntax, coverage, SHA digest, or byte size failure |
+| `PY-002` | high | CWE-94 | Executable `import` statement inside a `.pth` file |
+| `PY-003` | high | CWE-829 | `sitecustomize` or `usercustomize` startup hook on import path |
+| `PY-004` | medium | CWE-20 | Inconsistent wheel metadata or Python sdist structure |
+
+## GitHub Actions Integration (SARIF)
+
+```yaml
+- name: Audit release artifacts
+  run: |
+    pip install unpackguard
+    unpackguard audit dist/ --format sarif --output unpackguard.sarif
+
+- name: Upload SARIF
+  if: always()
+  uses: github/codeql-action/upload-sarif@v3
+  with:
+    sarif_file: unpackguard.sarif
+```
+
+## Security Model & Limitations
+
+- **Static inspection only**: `unpackguard` never imports, builds, or executes archive contents. A clean audit verifies structural, extraction, and `RECORD` integrity, **not** cryptographic publisher authenticity or arbitrary Python code safety inside normal `.py` modules.
+- **Extraction threat model**: `safe_extract()` extracts only regular files and directories (links and special files are always refused during extraction regardless of `fail_on`). It requires `dest` not to exist under an existing, trusted parent directory under exclusive caller control (standard POSIX/Windows rename cannot defend against an attacker with write access to the parent directory itself).
+- **Platform permissions**: Fresh files (`0o600`) and directories (`0o700`) use restrictive POSIX modes; on Windows, filesystem permissions inherit from the parent directory ACL according to OS and CPython version behavior.
+- See [ARCHITECTURE.md](ARCHITECTURE.md) for detailed binary parser and extraction invariants and [SECURITY.md](SECURITY.md) for vulnerability reporting.
+
+## Development
+
+```bash
+python -m venv .venv
+.venv/bin/pip install -e . pytest pytest-cov mypy ruff jsonschema types-jsonschema
+.venv/bin/pytest --cov=unpackguard --cov-report=term-missing
+.venv/bin/mypy
+.venv/bin/ruff check src tests
+.venv/bin/ruff format --check src tests
+```
+
+## License
+
+MIT — see [LICENSE](LICENSE). Vendored test schema notices are documented in [tests/THIRD_PARTY_NOTICES.md](tests/THIRD_PARTY_NOTICES.md).
