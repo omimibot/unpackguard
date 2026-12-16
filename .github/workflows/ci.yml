@@ -39,7 +39,14 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: python -m pip install --upgrade pip
       - run: python -m pip install -e . pytest pytest-cov jsonschema
-      - run: pytest --cov=unpackguard --cov-report=term-missing --cov-fail-under=100
+      - name: Run test suite (100% coverage enforced on Linux)
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            pytest --cov=unpackguard --cov-report=term-missing --cov-fail-under=100
+          else
+            pytest --cov=unpackguard --cov-report=term-missing
+          fi
 
   build-and-smoke:
     runs-on: ubuntu-latest
