@@ -247,13 +247,17 @@ def audit_path(
     path: PathLike, *, policy: AuditPolicy | None = None, recursive: bool = True
 ) -> tuple[AuditReport, ...]:
     """Audit a file or discover archives by suffix in stable path order."""
+    return tuple(audit_archive(p, policy=policy) for p in _discover(path, recursive))
+
+
+def _discover(path: PathLike, recursive: bool) -> list[Path]:
     root = Path(path)
     try:
         mode = root.lstat().st_mode
         if stat.S_ISLNK(mode):
             raise ArchiveFormatError(f"{root}: explicit symlink input")
         if stat.S_ISREG(mode):
-            return (audit_archive(root, policy=policy),)
+            return [root]
         if not stat.S_ISDIR(mode):
             raise ArchiveFormatError(f"{root}: expected a file or directory")
         candidates = []
@@ -266,4 +270,4 @@ def audit_path(
                     candidates.append(candidate)
     except OSError as exc:
         raise ArchiveFormatError(f"{root}: {exc}") from exc
-    return tuple(audit_archive(p, policy=policy) for p in sorted(candidates))
+    return sorted(candidates)

@@ -1,15 +1,18 @@
 """Command-line interface shared by the console script and python -m unpackguard."""
 
 import argparse
+import os
+import stat
 import sys
+import tempfile
 from collections.abc import Sequence
 from contextlib import suppress
 from pathlib import Path
 from typing import Never
 
 from . import formatters
-from .engine import audit_archive, audit_path, safe_extract
-from .models import AuditPolicy, AuditReport, Severity, UnpackGuardError
+from .engine import _discover, audit_archive, safe_extract
+from .models import AuditPolicy, AuditReport, DestinationError, Severity, UnpackGuardError
 
 
 class _Parser(argparse.ArgumentParser):
@@ -74,6 +77,35 @@ def _diagnostic(exc: Exception) -> None:
     print(f"unpackguard: {formatters._terminal(str(exc))}", file=sys.stderr)
 
 
+def _write_report(output: Path, inputs: Sequence[Path], result: str) -> None:
+    try:
+        info = output.lstat()
+    except FileNotFoundError:
+        info = None
+    if info is not None and (
+        not stat.S_ISREG(info.st_mode)
+        or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    ):
+        raise DestinationError(f"Expected a regular output file: {output}")
+
+    resolved = output.resolve()
+    for source in inputs:
+        if Path(os.path.realpath(source)) == resolved:
+            raise DestinationError(f"Output conflicts with audit input: {source}")
+        if info is not None:
+            with suppress(OSError):
+                if os.path.samestat(info, source.stat()):
+                    raise DestinationError(f"Output conflicts with audit input: {source}")
+
+    # Never open the destination itself. Replacement cannot follow a swapped link.
+    with tempfile.TemporaryDirectory(dir=output.parent) as directory:
+        staged = Path(directory) / "report"
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        with os.fdopen(os.open(staged, flags, 0o600), "w", encoding="utf-8") as stream:
+            stream.write(result + "\n")
+        staged.replace(output)
+
+
 def _run(args: argparse.Namespace) -> int:
     output: Path | None = getattr(args, "output", None)
     color = args.color == "always" or (
@@ -89,6 +121,7 @@ def _run(args: argparse.Namespace) -> int:
 
     policy = _policy(args)
     reports: list[AuditReport] = []
+    inputs: list[Path] = []
     errors = False
     if args.command == "extract":
         reports.append(safe_extract(args.archive, args.dest, policy=policy))
@@ -98,10 +131,15 @@ def _run(args: argparse.Namespace) -> int:
                 if path == "-":
                     reports.append(audit_archive(sys.stdin.buffer, policy=policy))
                 else:
-                    reports.extend(audit_path(path, policy=policy, recursive=not args.no_recursive))
+                    files = _discover(path, recursive=not args.no_recursive)
+                    inputs.extend(files)
+                    reports.extend(tuple(audit_archive(file, policy=policy) for file in files))
             except (UnpackGuardError, OSError) as exc:
                 _diagnostic(exc)
                 errors = True
+                # A rejected explicit link can still name the intended output.
+                if output is not None and path != "-":
+                    inputs.append(Path(path))
         if errors and not reports:
             return 2
 
@@ -114,7 +152,7 @@ def _run(args: argparse.Namespace) -> int:
     if output is None:
         print(result)
     else:
-        output.write_text(result + "\n", encoding="utf-8")
+        _write_report(output, inputs, result)
     if errors:
         return 2
     return int(

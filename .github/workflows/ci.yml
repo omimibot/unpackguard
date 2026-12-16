@@ -39,7 +39,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: python -m pip install --upgrade pip
       - run: python -m pip install -e . pytest pytest-cov jsonschema
-      - run: pytest --cov=unpackguard --cov-report=term-missing
+      - run: pytest --cov=unpackguard --cov-report=term-missing --cov-fail-under=100
 
   build-and-smoke:
     runs-on: ubuntu-latest

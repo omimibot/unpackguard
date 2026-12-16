@@ -1,12 +1,13 @@
 import json
 import runpy
+import stat
 import subprocess
 import sys
 from dataclasses import replace
 from importlib.metadata import version
 from io import BytesIO
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 from jsonschema import Draft7Validator
@@ -222,4 +223,100 @@ def test_output_flush_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     output.flush.side_effect = BrokenPipeError
     monkeypatch.setattr(sys, "stdout", output)
     assert main(["rules"]) == 2
+    output.close.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("a #é.zip", "a%20%23%C3%A9.zip"),
+        ("/tmp/a #é.whl", "file:///tmp/a%20%23%C3%A9.whl"),
+        (r"C:\dist\a #é.whl", "file:///C:/dist/a%20%23%C3%A9.whl"),
+        ("<stream>", "%3Cstream%3E"),
+    ],
+)
+def test_sarif_uri(source: str, expected: str) -> None:
+    report = audit_archive(BytesIO(zip_bytes([("../file", b"")])))
+    doc = json.loads(format_sarif([replace(report, source=source)]))
+    schema = json.loads(Path(__file__).with_name("sarif-2.1.0.json").read_text(encoding="utf8"))
+    Draft7Validator(schema, format_checker=Draft7Validator.FORMAT_CHECKER).validate(doc)
+    (result,) = doc["runs"][0]["results"]
+    (location,) = result["locations"]
+    assert location["physicalLocation"]["artifactLocation"]["uri"] == expected
+
+
+@pytest.mark.parametrize("kind", ["same", "hardlink", "directory", "symlink"])
+def test_unsafe_output(tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str) -> None:
+    archive = tmp_path / "input.zip"
+    data = zip_bytes([])
+    archive.write_bytes(data)
+    output = tmp_path / "report"
+    if kind == "same":
+        output = archive
+    elif kind == "hardlink":
+        output.hardlink_to(archive)
+    elif kind == "directory":
+        output.mkdir()
+    else:
+        try:
+            target = tmp_path / "target"
+            target.write_bytes(data)
+            output.symlink_to(target)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 1314:
+                pytest.skip("Windows symlink privilege unavailable")
+            raise
+    assert main(["audit", str(tmp_path), "--output", str(output)]) == 2
+    assert "output" in capsys.readouterr().err.lower()
+    assert archive.read_bytes() == data
+    if kind == "symlink":
+        assert output.is_symlink()
+        assert main(["audit", str(archive), str(output), "--output", str(target)]) == 2
+        assert "conflicts" in capsys.readouterr().err
+        assert target.read_bytes() == data
+
+
+def test_reparse_output(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    info = Mock(st_mode=stat.S_IFREG, st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT)
+    with (
+        patch.object(Path, "lstat", return_value=info),
+        patch.object(sys, "stdin", Mock(buffer=BytesIO(wheel()))),
+    ):
+        assert main(["audit", "-", "--output", str(tmp_path / "report")]) == 2
+    assert "regular output" in capsys.readouterr().err
+
+
+def test_partial_audit_output(tmp_path: Path) -> None:
+    good = tmp_path / "good.zip"
+    good.write_bytes(zip_bytes([]))
+    broken = tmp_path / "broken.zip"
+    broken.write_bytes(b"broken")
+    assert main(["audit", str(good), str(tmp_path), "--output", str(broken)]) == 2
+    assert broken.read_bytes() == b"broken"
+    out = tmp_path / "report.txt"
+    out.write_text("prev", encoding="utf8")
+    assert main(["audit", str(good), str(tmp_path / "missing.zip"), "--output", str(out)]) == 2
+    assert "PASS" in out.read_text(encoding="utf8")
+
+
+def test_replace_output(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    archive = tmp_path / "input.zip"
+    archive.write_bytes(zip_bytes([]))
+    output = tmp_path / "report"
+    output.write_bytes(b"old")
+    args = ["audit", str(archive), "--output", str(output)]
+    with patch.object(Path, "replace", side_effect=OSError("replace failed")):
+        assert main(args) == 2
+    assert "replace failed" in capsys.readouterr().err
+    assert output.read_bytes() == b"old"
+    assert set(tmp_path.iterdir()) == {archive, output}
+    assert main(args) == 0
+    assert "PASS" in output.read_text(encoding="utf8")
+
+
+def test_flush_after_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    output = Mock()
+    output.flush.side_effect = BrokenPipeError
+    monkeypatch.setattr(sys, "stdout", output)
+    assert main(["audit", "missing.zip"]) == 2
     output.close.assert_called_once()

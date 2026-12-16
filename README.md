@@ -1,5 +1,7 @@
 # unpackguard
 
+[![CI](https://github.com/omimibot/unpackguard/actions/workflows/ci.yml/badge.svg)](https://github.com/omimibot/unpackguard/actions/workflows/ci.yml)
+
 **Zero-dependency static security auditor and safe extractor for `tar`, `zip`, Python wheel (`.whl`), and source distribution (`sdist`) archives.**
 
 `unpackguard` inspects untrusted archives purely from an immutable snapshot — **never extracting a single byte to disk during audit** — and detects extraction-time attacks, parser differentials, cross-platform filesystem collisions, and Python packaging supply-chain hazards that standard library wrappers miss.
@@ -28,6 +30,22 @@ Or directly from source:
 pip install git+https://github.com/omimibot/unpackguard.git
 ```
 
+### Install from GitHub Releases
+
+Download the wheel, source archive and `SHA256SUMS.txt` from the same
+[GitHub Release](https://github.com/omimibot/unpackguard/releases).
+For v0.2.0, run these commands from the download directory in a Python 3.11+
+virtual environment.
+
+```bash
+sha256sum --check SHA256SUMS.txt
+python -m pip install ./unpackguard-0.2.0-py3-none-any.whl
+unpackguard --version
+```
+
+On macOS use `shasum -a 256 -c SHA256SUMS.txt`. On Windows compare
+`Get-FileHash *.whl -Algorithm SHA256` with the wheel entry in `SHA256SUMS.txt`.
+
 ## Quick Start (CLI)
 
 Audit one or more archives or an entire directory (e.g. `dist/` or a wheelhouse):
@@ -42,6 +60,10 @@ Audit an archive from stdin and emit SARIF 2.1.0 for GitHub Code Scanning:
 unpackguard audit package.whl --format sarif --output results.sarif
 cat archive.tar.gz | unpackguard audit - --format json
 ```
+
+Choose a trusted parent directory for `--output`. The CLI atomically replaces an
+existing regular report file. It rejects symlinks, Windows reparse points,
+non-regular destinations and aliases of audited files with exit code 2.
 
 Safely extract an archive (writes nothing to `<dest>` if any finding meets `--fail-on` or mandatory containment fails):
 
@@ -134,6 +156,9 @@ if extract_report.published:
 - See [ARCHITECTURE.md](ARCHITECTURE.md) for detailed binary parser and extraction invariants and [SECURITY.md](SECURITY.md) for vulnerability reporting.
 
 ## Development
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and pull request guidance
+and [CHANGELOG.md](CHANGELOG.md) for release history.
 
 ```bash
 python -m venv .venv

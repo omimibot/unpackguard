@@ -1,6 +1,7 @@
 """Deterministic terminal and machine-readable archive reports."""
 
 import json
+import re
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import asdict
@@ -98,6 +99,15 @@ def format_json(reports: Sequence[AuditReport]) -> str:
     return json.dumps({**_HEADER, "summary": summary, "reports": rows}, indent=2)
 
 
+def _sarif_uri(source: str) -> str:
+    if source.startswith("/"):
+        return "file://" + quote(source, errors="surrogatepass")
+    if re.match(r"^[A-Za-z]:[\\/]", source):
+        path = source[2:].replace("\\", "/")
+        return "file:///" + source[:2] + quote(path, errors="surrogatepass")
+    return quote(source, errors="surrogatepass")
+
+
 def _result(uri: str, f: Finding) -> dict[str, object]:
     level = (
         "error"
@@ -132,7 +142,7 @@ def format_sarif(reports: Sequence[AuditReport]) -> str:
     }
     results: list[dict[str, object]] = []
     for report in reports:
-        uri = quote(report.source, errors="surrogatepass")
+        uri = _sarif_uri(report.source)
         results.extend(_result(uri, f) for f in report.findings)
     return json.dumps(
         {
