@@ -51,7 +51,7 @@ def _parser() -> argparse.ArgumentParser:
     rules = commands.add_parser("rules", help="list checks and remediations")
     for cmd in (audit, extract, rules):
         cmd.add_argument("--color", choices=("auto", "always", "never"), default="auto")
-        formats = ("text", "json") if cmd is rules else ("text", "json", "sarif")
+        formats: tuple[str, ...] = ("text", "json") if cmd is rules else ("text", "json", "sarif")
         if cmd is audit:
             formats = (*formats, "html")
         cmd.add_argument("--format", choices=formats, default="text")
