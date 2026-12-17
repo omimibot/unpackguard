@@ -34,12 +34,12 @@ pip install git+https://github.com/omimibot/unpackguard.git
 
 Download the wheel, source archive and `SHA256SUMS.txt` from the same
 [GitHub Release](https://github.com/omimibot/unpackguard/releases).
-For v0.2.0, run these commands from the download directory in a Python 3.11+
+For v0.3.0, run these commands from the download directory in a Python 3.11+
 virtual environment.
 
 ```bash
 sha256sum --check SHA256SUMS.txt
-python -m pip install ./unpackguard-0.2.0-py3-none-any.whl
+python -m pip install ./unpackguard-0.3.0-py3-none-any.whl
 unpackguard --version
 ```
 
@@ -77,13 +77,68 @@ List all 19 built-in security rules and CWE mappings:
 unpackguard rules
 ```
 
+### Policy files
+
+`audit` and `extract` read `.unpackguard.toml` from the current working directory.
+They never search parent directories or the archive's directory. Use `--config PATH`
+to select a different file, or `--no-config` to skip discovery. In an untrusted
+checkout, use `--no-config` or point to a trusted policy outside the checkout.
+The Python API only uses the policy you pass in.
+
+```toml
+[policy]
+fail_on = "medium"
+max_entry_count = 10000
+max_total_bytes = 536870912
+max_member_bytes = 67108864
+max_compression_ratio = 200.0
+ignore_rules = ["TAR-006"]
+
+[policy.severity_overrides]
+PY-004 = "high"
+```
+
+Every key is optional. CLI flags override the corresponding file values.
+
+| Policy key | CLI override | Accepted values |
+|---|---|---|
+| `fail_on` | `--fail-on` | `info`, `low`, `medium`, `high`, `critical` |
+| `severity_overrides` | | Table mapping rule IDs to the same severity names |
+| `ignore_rules` | `--ignore-rule` | Array of rule IDs |
+| `python_checks` | `--python-checks` | Boolean. Omit for automatic detection. CLI accepts `auto`, `on`, `off`. |
+| `target_python_minor` | `--target-python` | Nonnegative integer, e.g. `15` for Python 3.15 |
+| `max_compression_ratio` | `--max-ratio` | Positive finite number |
+| `max_entry_count` | `--max-entries` | Nonnegative integer |
+| `max_total_bytes` | `--max-total-bytes` | Nonnegative integer |
+| `max_archive_bytes`, `max_member_bytes`, `max_path_depth`, `max_link_hops` | | Nonnegative integers |
+
+Unknown keys, invalid values, and unreadable or malformed policy files produce
+exit code 2. Use `unpackguard rules` to look up valid IDs.
+
+### Ignoring findings
+
+```bash
+unpackguard audit dist/ --config ci.toml --fail-on high
+unpackguard audit dist/ --ignore-rule TAR-006,PY-004 --ignore-rule PY-003
+unpackguard extract release.tar.gz ./out --no-config --ignore-rule TAR-006
+```
+
+Repeated and comma-separated IDs form one list that replaces `ignore_rules`
+for that invocation. Suppressed findings are excluded from text output, JSON
+findings and severity counts, and SARIF results. SARIF retains the full rule
+catalog. Only remaining findings count toward `fail_on` and publication.
+
+Incomplete scans always fail. During extraction, only `PY-*` and `TAR-006`
+can be suppressed. Mandatory archive and filesystem checks still report
+findings and block publication, including for links and unsafe paths.
+
 ### Exit Codes
 
 | Code | Meaning |
 |---:|---|
 | `0` | All audited archives passed below `--fail-on` with `complete=True` (and `published=True` for `extract`). |
 | `1` | One or more findings met or exceeded `--fail-on` (or an incomplete scan / mandatory extraction refusal occurred). |
-| `2` | CLI usage error, unreadable/inaccessible input, unsupported/malformed archive, or destination error (errors take precedence across multiple inputs). |
+| `2` | CLI usage or configuration error, unreadable/inaccessible input, unsupported/malformed archive, or destination error (errors take precedence across multiple inputs). |
 
 ## Python API
 

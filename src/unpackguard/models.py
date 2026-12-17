@@ -96,6 +96,7 @@ class AuditPolicy:
     max_path_depth: int = 64
     max_link_hops: int = 40
     python_checks: bool | None = None
+    ignore_rules: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "severity_overrides", tuple(dict(self.severity_overrides).items()))
@@ -184,6 +185,9 @@ class Scan:
     findings: list[Finding] = field(default_factory=list)
     _diagnostic_bytes: int = field(default=0, init=False)
 
+    def mandatory(self, rule: str) -> bool:
+        return self.extracting and not rule.startswith("PY-") and rule != "TAR-006"
+
     def issue(
         self,
         rule: str,
@@ -196,7 +200,7 @@ class Scan:
         **evidence: str,
     ) -> None:
         level = self.policy.effective_severity(rule)
-        if self.extracting and not rule.startswith("PY-") and rule != "TAR-006":
+        if self.mandatory(rule):
             level = Severity.CRITICAL
         finding = Finding(
             rule,

@@ -2,6 +2,8 @@ from .engine import audit_archive, audit_path, safe_extract
 from .models import AuditPolicy, AuditReport, Finding, Rule, Severity
 from .rules import RULES
 
+__version__ = "0.3.0"
+
 __all__ = [
     "RULES",
     "AuditPolicy",
@@ -9,6 +11,7 @@ __all__ = [
     "Finding",
     "Rule",
     "Severity",
+    "__version__",
     "audit_archive",
     "audit_path",
     "safe_extract",

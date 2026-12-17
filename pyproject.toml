@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "unpackguard"
-version = "0.2.0"
+version = "0.3.0"
 description = "Zero-dependency static security auditor and safe extractor for tar, zip, wheel, and Python sdist archives"
 readme = "README.md"
 license = "MIT"

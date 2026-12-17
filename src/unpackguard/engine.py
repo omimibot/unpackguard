@@ -206,7 +206,12 @@ def _run(
         ) as exc:
             raise ArchiveFormatError(f"{label}: {exc}") from exc
         ordered = sorted(
-            scan.findings,
+            # Keep all findings available to parser safety checks until scanning finishes.
+            (
+                f
+                for f in scan.findings
+                if f.rule_id not in scan.policy.ignore_rules or scan.mandatory(f.rule_id)
+            ),
             key=lambda f: (f.ordinal if f.ordinal is not None else -1, f.rule_id, f.offset or 0),
         )
         report = AuditReport(

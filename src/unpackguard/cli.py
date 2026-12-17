@@ -7,10 +7,12 @@ import sys
 import tempfile
 from collections.abc import Sequence
 from contextlib import suppress
+from dataclasses import replace
 from pathlib import Path
 from typing import Never
 
-from . import formatters
+from . import __version__, formatters
+from .config import load_policy, rule_id
 from .engine import _discover, audit_archive, safe_extract
 from .models import AuditPolicy, AuditReport, DestinationError, Severity, UnpackGuardError
 
@@ -22,7 +24,7 @@ class _Parser(argparse.ArgumentParser):
 
 def _parser() -> argparse.ArgumentParser:
     parser = _Parser(prog="unpackguard")
-    parser.add_argument("--version", action="version", version=f"%(prog)s {formatters._VERSION}")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
     audit = commands.add_parser("audit", help="inspect archives or directories")
     audit.add_argument(
@@ -36,40 +38,56 @@ def _parser() -> argparse.ArgumentParser:
     extract.add_argument("archive")
     extract.add_argument("dest", help="new directory under a trusted parent")
     rules = commands.add_parser("rules", help="list checks and remediations")
-    defaults = AuditPolicy()
     for cmd in (audit, extract, rules):
         cmd.add_argument("--color", choices=("auto", "always", "never"), default="auto")
         formats = ("text", "json") if cmd is rules else ("text", "json", "sarif")
         cmd.add_argument("--format", choices=formats, default="text")
         if cmd is rules:
             continue
+        config = cmd.add_mutually_exclusive_group()
+        config.add_argument("--config", type=Path, metavar="PATH", help="load policy from PATH")
+        config.add_argument("--no-config", action="store_true", help="skip .unpackguard.toml")
         cmd.add_argument(
-            "--fail-on", choices=[s.value for s in Severity], default=defaults.fail_on.value
+            "--ignore-rule",
+            action="append",
+            metavar="RULE_ID",
+            help="ignore a rule (repeat or separate IDs with commas)",
         )
-        cmd.add_argument("--python-checks", choices=("auto", "on", "off"), default="auto")
-        cmd.add_argument(
-            "--target-python", type=int, metavar="MINOR", default=defaults.target_python_minor
-        )
-        cmd.add_argument(
-            "--max-ratio", type=float, metavar="FLOAT", default=defaults.max_compression_ratio
-        )
-        cmd.add_argument("--max-entries", type=int, metavar="INT", default=defaults.max_entry_count)
-        cmd.add_argument(
-            "--max-total-bytes", type=int, metavar="INT", default=defaults.max_total_bytes
-        )
+        cmd.add_argument("--fail-on", choices=[s.value for s in Severity])
+        cmd.add_argument("--python-checks", choices=("auto", "on", "off"))
+        cmd.add_argument("--target-python", type=int, metavar="MINOR")
+        cmd.add_argument("--max-ratio", type=float, metavar="FLOAT")
+        cmd.add_argument("--max-entries", type=int, metavar="INT")
+        cmd.add_argument("--max-total-bytes", type=int, metavar="INT")
     return parser
 
 
 def _policy(args: argparse.Namespace) -> AuditPolicy:
-    if args.target_python < 0:
+    base = AuditPolicy() if args.no_config else load_policy(args.config)
+    if args.target_python is not None and args.target_python < 0:
         raise ValueError("--target-python requires a nonnegative minor version")
-    return AuditPolicy(
-        fail_on=Severity(args.fail_on),
-        python_checks={"auto": None, "on": True, "off": False}[args.python_checks],
-        target_python_minor=args.target_python,
-        max_compression_ratio=args.max_ratio,
-        max_entry_count=args.max_entries,
-        max_total_bytes=args.max_total_bytes,
+    ignored = base.ignore_rules
+    if args.ignore_rule:
+        ignored = frozenset(
+            rule_id(item.strip()) for group in args.ignore_rule for item in group.split(",")
+        )
+    return replace(
+        base,
+        ignore_rules=ignored,
+        fail_on=Severity(args.fail_on) if args.fail_on else base.fail_on,
+        python_checks={"auto": None, "on": True, "off": False}.get(
+            args.python_checks, base.python_checks
+        ),
+        target_python_minor=base.target_python_minor
+        if args.target_python is None
+        else args.target_python,
+        max_compression_ratio=base.max_compression_ratio
+        if args.max_ratio is None
+        else args.max_ratio,
+        max_entry_count=base.max_entry_count if args.max_entries is None else args.max_entries,
+        max_total_bytes=base.max_total_bytes
+        if args.max_total_bytes is None
+        else args.max_total_bytes,
     )
 
 

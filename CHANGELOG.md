@@ -2,6 +2,13 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.0] - 2026-12-17
+
+### Added
+
+- `audit` and `extract` read policy defaults from `.unpackguard.toml` in the current directory. Use `--config PATH` to choose a file or `--no-config` to skip discovery. Explicit CLI flags take precedence.
+- Suppress findings with `--ignore-rule` or `AuditPolicy.ignore_rules`. Text, JSON and SARIF omit suppressed findings. Incomplete scans and mandatory extraction checks still block publication.
+
 ## [0.2.0] - 2026-12-16
 
 ### Security
@@ -24,5 +31,6 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Policy-based extraction into a new directory, available through the CLI and Python API.
 - Text, JSON and SARIF 2.1.0 reports.
 
+[0.3.0]: https://github.com/omimibot/unpackguard/releases/tag/v0.3.0
 [0.2.0]: https://github.com/omimibot/unpackguard/releases/tag/v0.2.0
 [0.1.0]: https://github.com/omimibot/unpackguard/commit/2b9509356723fb75a9c9d1cdcedf814930b33ef0

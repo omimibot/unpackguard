@@ -5,16 +5,15 @@ import re
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import asdict
-from importlib.metadata import version
 from urllib.parse import quote
 
+from . import __version__
 from .models import AuditReport, Finding, Severity
 from .rules import RULES
 
 __all__ = ["format_json", "format_rules_json", "format_rules_text", "format_sarif", "format_text"]
 
-_VERSION = version("unpackguard")
-_HEADER = {"schema_version": "1.0", "tool": "unpackguard", "version": _VERSION}
+_HEADER = {"schema_version": "1.0", "tool": "unpackguard", "version": __version__}
 
 
 def _terminal(value: str) -> str:
@@ -126,7 +125,7 @@ def _result(uri: str, f: Finding) -> dict[str, object]:
 def format_sarif(reports: Sequence[AuditReport]) -> str:
     driver = {
         "name": "unpackguard",
-        "version": _VERSION,
+        "version": __version__,
         "informationUri": "https://github.com/omimibot/unpackguard",
         "rules": [
             {
