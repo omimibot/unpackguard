@@ -8,6 +8,7 @@ from dataclasses import asdict
 from urllib.parse import quote
 
 from . import __version__
+from .ctf import CtfReport
 from .models import AuditReport, Finding, Severity
 from .rules import RULES
 
@@ -164,3 +165,20 @@ def format_rules_text(*, color: bool = False) -> str:
 def format_rules_json() -> str:
     rules = [{**asdict(r), "default_severity": r.default_severity.value} for r in RULES.values()]
     return json.dumps({**_HEADER, "rules": rules}, indent=2)
+
+
+def format_ctf(reports: Sequence[CtfReport], fmt: str) -> str:
+    if fmt == "json":
+        return json.dumps(
+            {**_HEADER, "archives": [asdict(r) for r in reports]}, indent=2, sort_keys=True
+        )
+    lines = []
+    for report in reports:
+        lines.append(f"{_terminal(report.source)} ({report.archive_format})")
+        for item in report.artifacts:
+            location = (
+                f" #{item.ordinal} {_terminal(item.member)}" if item.member is not None else ""
+            )
+            lines.append(f"  {item.kind}{location} @{item.offset}: {_terminal(item.preview)}")
+            lines.extend(f"    flag: {_terminal(flag)}" for flag in item.flags)
+    return "\n".join(lines)

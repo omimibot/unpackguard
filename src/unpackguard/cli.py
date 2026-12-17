@@ -13,6 +13,7 @@ from typing import Never
 
 from . import __version__, formatters
 from .config import load_policy, rule_id
+from .ctf import inspect_ctf
 from .engine import _discover, audit_archive, safe_extract
 from .models import AuditPolicy, AuditReport, DestinationError, Severity, UnpackGuardError
 
@@ -26,6 +27,16 @@ def _parser() -> argparse.ArgumentParser:
     parser = _Parser(prog="unpackguard")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
+    ctf = commands.add_parser("ctf", help="look for hidden clues in ZIP and TAR archives")
+    ctf.add_argument("archives", type=Path, nargs="+", metavar="ARCHIVE")
+    ctf.add_argument(
+        "--flag-prefix", metavar="PREFIX", help="replace default prefixes (case-insensitive)"
+    )
+    ctf.add_argument(
+        "--max-member-bytes", type=int, default=65536, help="skip larger members (default: 65536)"
+    )
+    ctf.add_argument("--format", choices=("text", "json"), default="text")
+    ctf.add_argument("--output", type=Path, metavar="FILE")
     audit = commands.add_parser("audit", help="inspect archives or directories")
     audit.add_argument(
         "paths",
@@ -126,6 +137,17 @@ def _write_report(output: Path, inputs: Sequence[Path], result: str) -> None:
 
 def _run(args: argparse.Namespace) -> int:
     output: Path | None = getattr(args, "output", None)
+    if args.command == "ctf":
+        clues = [
+            inspect_ctf(path, flag_prefix=args.flag_prefix, max_member_bytes=args.max_member_bytes)
+            for path in args.archives
+        ]
+        rendered = formatters.format_ctf(clues, args.format)
+        if output is None:
+            print(rendered)
+        else:
+            _write_report(output, args.archives, rendered)
+        return 0
     color = args.color == "always" or (
         args.color == "auto" and output is None and sys.stdout.isatty()
     )

@@ -2,6 +2,13 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.4.0] - 2026-12-17
+
+### Added
+
+- `unpackguard ctf` and `inspect_ctf()` search ZIP and TAR archives for clues in metadata, surrounding bytes and small text files. The inspector checks every version of a duplicate member and recognizes plain, Base64 and hex-encoded flags.
+- CTF reports support text and deterministic JSON output, custom flag prefixes and a configurable member size limit.
+
 ## [0.3.0] - 2026-12-17
 
 ### Added
@@ -31,6 +38,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Policy-based extraction into a new directory, available through the CLI and Python API.
 - Text, JSON and SARIF 2.1.0 reports.
 
+[0.4.0]: https://github.com/omimibot/unpackguard/releases/tag/v0.4.0
 [0.3.0]: https://github.com/omimibot/unpackguard/releases/tag/v0.3.0
 [0.2.0]: https://github.com/omimibot/unpackguard/releases/tag/v0.2.0
 [0.1.0]: https://github.com/omimibot/unpackguard/commit/2b9509356723fb75a9c9d1cdcedf814930b33ef0

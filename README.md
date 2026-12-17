@@ -34,12 +34,12 @@ pip install git+https://github.com/omimibot/unpackguard.git
 
 Download the wheel, source archive and `SHA256SUMS.txt` from the same
 [GitHub Release](https://github.com/omimibot/unpackguard/releases).
-For v0.3.0, run these commands from the download directory in a Python 3.11+
+For v0.4.0, run these commands from the download directory in a Python 3.11+
 virtual environment.
 
 ```bash
 sha256sum --check SHA256SUMS.txt
-python -m pip install ./unpackguard-0.3.0-py3-none-any.whl
+python -m pip install ./unpackguard-0.4.0-py3-none-any.whl
 unpackguard --version
 ```
 
@@ -76,6 +76,48 @@ List all 19 built-in security rules and CWE mappings:
 ```bash
 unpackguard rules
 ```
+
+### CTF archive forensics
+
+Search one or more ZIP or TAR files (including gzip, bzip2 and xz compressed
+TARs) without extracting anything to disk.
+
+```bash
+unpackguard ctf challenge.zip clues.tar.gz
+unpackguard ctf challenge.zip --flag-prefix TEAM --max-member-bytes 131072 --format json --output clues.json
+```
+
+The inspector checks ZIP archive and entry comments, extra fields, bytes before
+the first local header and bytes after the end record and its comment. For TAR
+it checks PAX keys and values and looks beyond the end blocks for nonzero data.
+Each duplicate name points back to the entry it shadows. Every eligible version
+is scanned, even if a later entry would overwrite it.
+
+The default prefixes are `flag`, `ctf`, `picoCTF`, `HTB`, `THM`, `DUCTF` and
+`SECCON`. Matching ignores case and checks plain text, Base64 and hex tokens.
+`--flag-prefix TEAM` replaces the defaults and searches for `TEAM{...}`.
+
+Regular members larger than 65,536 bytes are skipped by default. Set
+`--max-member-bytes 0` to inspect metadata and archive boundaries only.
+Encrypted ZIP members and member data containing NUL bytes are skipped.
+The inspector limits each input, decompressed TAR stream and total bytes
+scanned per archive to 64 MiB each. Exceeding a limit fails the inspection.
+
+```python
+from unpackguard import inspect_ctf
+
+report = inspect_ctf("challenge.zip", max_member_bytes=65536)
+for item in report.artifacts:
+    print(item.kind, item.ordinal, item.member, item.flags)
+```
+
+JSON uses `schema_version` `"1.0"` and an `archives` array in argument order.
+Each archive has a `source`, an `archive_format` and an `artifacts` array.
+Artifacts include a preview, matched flags, a kind and a zero-based byte offset
+for the clue or its containing header. TAR offsets refer to the decompressed
+stream. Member names and one-based ordinals are null for archive-wide clues.
+Successful inspection exits with 0 whether or not flags were found. Usage,
+archive and I/O errors exit with 2.
 
 ### Policy files
 
@@ -136,7 +178,7 @@ findings and block publication, including for links and unsafe paths.
 
 | Code | Meaning |
 |---:|---|
-| `0` | All audited archives passed below `--fail-on` with `complete=True` (and `published=True` for `extract`). |
+| `0` | CTF inspection succeeded, or all audited archives passed below `--fail-on` with `complete=True` (and `published=True` for `extract`). |
 | `1` | One or more findings met or exceeded `--fail-on` (or an incomplete scan / mandatory extraction refusal occurred). |
 | `2` | CLI usage or configuration error, unreadable/inaccessible input, unsupported/malformed archive, or destination error (errors take precedence across multiple inputs). |
 
