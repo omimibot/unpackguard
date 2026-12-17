@@ -77,6 +77,22 @@ List all 19 built-in security rules and CWE mappings:
 unpackguard rules
 ```
 
+### Offline HTML reports
+
+Use `--format html` with `audit` or `ctf` to save a single file you can open
+locally in a modern browser. Styles, icons and scripts are embedded. The report
+follows your system theme until you switch between light and dark mode.
+
+```bash
+unpackguard audit package.whl --format html --output report.html
+unpackguard ctf challenge.zip --format html --output clues.html
+```
+
+Select a severity to filter findings across archives, or **Flag hits** to show
+only artifacts with matched flags. **All** restores the full view. Filtering
+leaves summary totals unchanged. CTF reports include previews and matched flags,
+so review them before sharing.
+
 ### CTF archive forensics
 
 Search one or more ZIP or TAR files (including gzip, bzip2 and xz compressed
@@ -166,7 +182,7 @@ unpackguard extract release.tar.gz ./out --no-config --ignore-rule TAR-006
 ```
 
 Repeated and comma-separated IDs form one list that replaces `ignore_rules`
-for that invocation. Suppressed findings are excluded from text output, JSON
+for that invocation. Suppressed findings are excluded from text and HTML output, JSON
 findings and severity counts, and SARIF results. SARIF retains the full rule
 catalog. Only remaining findings count toward `fail_on` and publication.
 

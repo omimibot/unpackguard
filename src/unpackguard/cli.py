@@ -35,7 +35,7 @@ def _parser() -> argparse.ArgumentParser:
     ctf.add_argument(
         "--max-member-bytes", type=int, default=65536, help="skip larger members (default: 65536)"
     )
-    ctf.add_argument("--format", choices=("text", "json"), default="text")
+    ctf.add_argument("--format", choices=("text", "json", "html"), default="text")
     ctf.add_argument("--output", type=Path, metavar="FILE")
     audit = commands.add_parser("audit", help="inspect archives or directories")
     audit.add_argument(
@@ -52,6 +52,8 @@ def _parser() -> argparse.ArgumentParser:
     for cmd in (audit, extract, rules):
         cmd.add_argument("--color", choices=("auto", "always", "never"), default="auto")
         formats = ("text", "json") if cmd is rules else ("text", "json", "sarif")
+        if cmd is audit:
+            formats = (*formats, "html")
         cmd.add_argument("--format", choices=formats, default="text")
         if cmd is rules:
             continue
@@ -183,7 +185,9 @@ def _run(args: argparse.Namespace) -> int:
         if errors and not reports:
             return 2
 
-    if args.format == "json":
+    if args.format == "html":
+        result = formatters.format_html(reports)
+    elif args.format == "json":
         result = formatters.format_json(reports)
     elif args.format == "sarif":
         result = formatters.format_sarif(reports)

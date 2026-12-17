@@ -1,4 +1,4 @@
-"""Deterministic terminal and machine-readable archive reports."""
+"""Deterministic archive reports."""
 
 import json
 import re
@@ -8,11 +8,20 @@ from dataclasses import asdict
 from urllib.parse import quote
 
 from . import __version__
+from ._html import format_ctf_html, format_html
 from .ctf import CtfReport
 from .models import AuditReport, Finding, Severity
 from .rules import RULES
 
-__all__ = ["format_json", "format_rules_json", "format_rules_text", "format_sarif", "format_text"]
+__all__ = [
+    "format_ctf_html",
+    "format_html",
+    "format_json",
+    "format_rules_json",
+    "format_rules_text",
+    "format_sarif",
+    "format_text",
+]
 
 _HEADER = {"schema_version": "1.0", "tool": "unpackguard", "version": __version__}
 
@@ -168,6 +177,8 @@ def format_rules_json() -> str:
 
 
 def format_ctf(reports: Sequence[CtfReport], fmt: str) -> str:
+    if fmt == "html":
+        return format_ctf_html(reports)
     if fmt == "json":
         return json.dumps(
             {**_HEADER, "archives": [asdict(r) for r in reports]}, indent=2, sort_keys=True
